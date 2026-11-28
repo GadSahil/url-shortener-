@@ -1,0 +1,79 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Serverless URL Shortener (API Gateway + Lambda + DynamoDB)
+
+Globals:
+  Function:
+    Runtime: python3.13
+    MemorySize: 128
+    Timeout: 5
+    Architectures: [arm64]   # Graviton: дешевше за x86
+
+Resources:
+  # ---------- База даних ----------
+  LinksTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    Properties:
+      AttributeDefinitions:
+        - AttributeName: code
+          AttributeType: S
+      KeySchema:
+        - AttributeName: code
+          KeyType: HASH
+      # Provisioned 5/5 вкладається в Always Free (25 RCU / 25 WCU)
+      ProvisionedThroughput:
+        ReadCapacityUnits: 5
+        WriteCapacityUnits: 5
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  # ---------- API з обмеженням запитів (захист від зловживань і рахунків) ----------
+  ShortenerApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  # ---------- Lambda-функція ----------
+  ShortenerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: app.handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref LinksTable
+          DYNAMODB_ENDPOINT: ""   # порожньо в AWS; для локального запуску задається в env.json
+      Policies:
+        - DynamoDBCrudPolicy:      # принцип найменших привілеїв: доступ лише до цієї таблиці
+            TableName: !Ref LinksTable
+      Events:
+        Home:
+          Type: HttpApi
+          Properties: { ApiId: !Ref ShortenerApi, Path: /, Method: GET }
+        Shorten:
+          Type: HttpApi
+          Properties: { ApiId: !Ref ShortenerApi, Path: /shorten, Method: POST }
+        Redirect:
+          Type: HttpApi
+          Properties: { ApiId: !Ref ShortenerApi, Path: "/{code}", Method: GET }
+        Stats:
+          Type: HttpApi
+          Properties: { ApiId: !Ref ShortenerApi, Path: "/stats/{code}", Method: GET }
+
+  ShortenerLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ShortenerFunction}
+      RetentionInDays: 7
+
+Outputs:
+  ApiUrl:
+    Description: Адреса сервісу (відкрийте в браузері)
+    Value: !Sub https://${ShortenerApi}.execute-api.${AWS::Region}.amazonaws.com/
+  TableName:
+    Value: !Ref LinksTable

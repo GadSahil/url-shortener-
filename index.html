@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>URL Shortener на AWS</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 560px; margin: 60px auto; padding: 0 16px; color: #1a1a1a; }
+  h1 { font-size: 1.6rem; margin-bottom: 4px; }
+  p.sub { color: #666; margin-top: 0; }
+  form { display: grid; gap: 10px; margin-top: 24px; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid #ccc; }
+  button { background: #232f3e; color: #fff; border: none; cursor: pointer; }
+  button:hover { background: #37475a; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #result { margin-top: 20px; padding: 14px; border-radius: 8px; display: none; word-break: break-all; }
+  #result.ok { background: #eaf7ee; display: block; }
+  #result.err { background: #fdecec; display: block; }
+  small { color: #888; }
+</style>
+</head>
+<body>
+  <h1>🔗 Скорочувач посилань</h1>
+  <p class="sub">AWS Lambda · API Gateway · DynamoDB</p>
+
+  <form id="f">
+    <input id="url" type="url" placeholder="https://example.com/very/long/link" required>
+    <div class="row">
+      <input id="alias" placeholder="Свій аліас (необов'язково)">
+      <input id="ttl" type="number" min="1" max="365" placeholder="Діє днів (необов'язково)">
+    </div>
+    <button type="submit">Скоротити</button>
+  </form>
+
+  <div id="result"></div>
+
+<script>
+const f = document.getElementById('f');
+const out = document.getElementById('result');
+
+f.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = { url: document.getElementById('url').value.trim() };
+  const alias = document.getElementById('alias').value.trim();
+  const ttl = document.getElementById('ttl').value;
+  if (alias) body.alias = alias;
+  if (ttl) body.ttl_days = parseInt(ttl, 10);
+
+  try {
+    const r = await fetch('shorten', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Помилка');
+    out.className = 'ok';
+    out.innerHTML = `Коротке посилання: <a href="${data.short_url}" target="_blank">${data.short_url}</a><br>
+      <small>Статистика: <a href="stats/${data.code}" target="_blank">stats/${data.code}</a></small>`;
+  } catch (err) {
+    out.className = 'err';
+    out.textContent = err.message;
+  }
+});
+</script>
+</body>
+</html>
